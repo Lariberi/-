@@ -84,6 +84,11 @@ dd { margin: 0 0 .8rem; }
 .stat-group { margin: .55rem 0; padding: .55rem .65rem; border: 1px solid var(--muted); border-radius: .65rem; }
 .stat-group summary { cursor: pointer; min-height: 36px; line-height: 2; overflow-wrap: anywhere; }
 .card .stat-value { display: inline; margin-left: .5rem; font-size: .95rem; }
+.stat-subtotal { display: inline-block; margin-left: .5rem; font-size: .85rem; color: var(--muted); }
+.stat-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: .55rem; min-width: 0; margin: .55rem 0; padding: 0 .45rem; border: 1px solid var(--muted); border-radius: .55rem; }
+.stat-pair legend { padding: 0 .3rem; }
+.stat-totals { margin: .55rem 0 .8rem; font-weight: 700; }
+.stat-totals p { margin: 0 0 .2rem; }
 .stat-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, auto); gap: .45rem .7rem; }
 .stat-list dd { margin: 0; text-align: right; white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
 .stat-custom { margin-top: .65rem; }

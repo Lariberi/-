@@ -52,10 +52,10 @@ function renderTransfer() {
   const create = button('Создать QR', () => {
     const records = { characters: [], lore: [] };
     for (const { tab, record, input } of choices) {
-      if (input.checked) records[tab].push(record);
+      if (input.checked) records[tab].push(tab === 'characters' ? { ...record, ...normalizedStats(record) } : record);
     }
     const count = records.characters.length + records.lore.length;
-    const encoded = window.AndroidApp.packTransfer(JSON.stringify({ v: 1, ...records }));
+    const encoded = window.AndroidApp.packTransfer(JSON.stringify({ v: 2, ...records }));
     if (!encoded || encoded.length > partSize * maxParts || count > 200) {
       alert('Подборка слишком большая. Выберите меньше записей.');
       return;
@@ -152,10 +152,10 @@ function pickText(record, fields) {
 function decodeTransfer(text) {
   try {
     const payload = JSON.parse(text);
-    if (payload?.v !== 1 || !Array.isArray(payload.characters) || !Array.isArray(payload.lore)) return null;
+    if (![1, 2].includes(payload?.v) || !Array.isArray(payload.characters) || !Array.isArray(payload.lore)) return null;
     const count = payload.characters.length + payload.lore.length;
     if (!count || count > 200) return null;
-    const fields = [...characterSections.flatMap(([, items]) => items), ...statFields];
+    const fields = characterSections.flatMap(([, items]) => items);
     const collections = [
       { id: 'skillEntries', fields: [...skillFields, ['stat']] },
       ...characterCollections,
@@ -163,12 +163,24 @@ function decodeTransfer(text) {
     const characters = payload.characters.map(record => {
       const result = pickText(record, [['id'], ...fields]);
       if (!result.id?.trim() || !result.name?.trim()) throw new Error('Invalid character');
+      function readStat(value, note) {
+        if (payload.v === 1) return splitStat(typeof value === 'string' ? value : null);
+        if (value != null && !Number.isSafeInteger(value)) throw new Error('Invalid stat');
+        if (note != null && typeof note !== 'string') throw new Error('Invalid stat note');
+        return splitStat(value, note);
+      }
+      for (const [id] of statFields) {
+        const stat = readStat(record[id], record[id + 'Note']);
+        result[id] = stat.value;
+        result[id + 'Note'] = stat.note;
+      }
       for (const { id, fields: itemFields } of collections) {
         if (record[id] === undefined) continue;
         if (!Array.isArray(record[id]) || record[id].length > 1000) throw new Error('Invalid collection');
         result[id] = record[id].map(item => {
           const parsed = pickText(item, itemFields);
           if (!parsed.name?.trim()) throw new Error('Invalid item');
+          if (id === 'skillEntries') Object.assign(parsed, readStat(item.value, item.note));
           for (const [key, , type, required] of itemFields) {
             if (required && !parsed[key]?.trim()) throw new Error('Missing field');
             if (type === 'number' && parsed[key] &&
@@ -195,10 +207,10 @@ function contentKey(record) {
     if (Array.isArray(value)) return value.map(sort);
     if (!value || typeof value !== 'object') return value;
     return Object.fromEntries(Object.keys(value).sort()
-      .filter(key => value[key] !== '' && !(Array.isArray(value[key]) && !value[key].length))
+      .filter(key => value[key] != null && value[key] !== '' && !(Array.isArray(value[key]) && !value[key].length))
       .map(key => [key, sort(value[key])]));
   };
-  const { id, ...content } = record;
+  const { id, ...content } = record.name ? { ...record, ...normalizedStats(record) } : record;
   return JSON.stringify(sort(content));
 }
 

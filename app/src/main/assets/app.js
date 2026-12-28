@@ -133,19 +133,26 @@ function collectionEditor(collection, items) {
     for (const [id, label, type, required] of collection.fields) {
       const wrapper = node('label', label);
       const input = node(type === 'textarea' ? 'textarea' : 'input');
-      if (type !== 'textarea') input.type = type;
+      if (type !== 'textarea') input.type = type === 'integer' ? 'number' : type;
       if (type === 'number') {
         input.min = '0';
         input.step = 'any';
       }
       if (type === 'textarea') wrapper.style.gridColumn = '1 / -1';
       input.dataset.field = id;
+      if (type === 'integer') {
+        input.step = '1';
+        input.dataset.integer = '';
+      }
       input.value = item[id] ?? '';
       input.required = Boolean(required);
       wrapper.append(input);
       grid.append(wrapper);
     }
-    row.append(grid, button('Убрать', () => row.remove()));
+    row.append(grid, button('Убрать', () => {
+      row.remove();
+      entries.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
     entries.append(row);
     return row;
   }
@@ -156,7 +163,9 @@ function collectionEditor(collection, items) {
   return {
     section,
     read: () => Array.from(entries.children, row => Object.fromEntries(
-      Array.from(row.querySelectorAll('[data-field]'), input => [input.dataset.field, input.value.trim()]),
+      Array.from(row.querySelectorAll('[data-field]'), input => [
+        input.dataset.field, input.hasAttribute('data-integer') ? readInteger(input) : input.value.trim(),
+      ]),
     )),
   };
 }
@@ -172,49 +181,110 @@ function groupedSkills(items = []) {
   return groups;
 }
 
-function namedInput(label, value) {
+function namedInput(label, value, integer = false) {
   const wrapper = node('label', label);
   const input = node('input');
+  if (integer) {
+    input.type = 'number';
+    input.step = '1';
+    input.dataset.integer = '';
+  }
   input.value = value ?? '';
   wrapper.append(input);
   return [wrapper, input];
 }
 
+function readInteger(input) {
+  return Number.isSafeInteger(input.valueAsNumber) ? input.valueAsNumber : null;
+}
+
+function statPairEditor(name, stat) {
+  const row = node('fieldset', null, 'stat-pair');
+  row.append(node('legend', name));
+  const [mainLabel, main] = namedInput('Основное значение', stat.value, true);
+  const [noteLabel, note] = namedInput('Второстепенное значение', stat.note);
+  row.append(mainLabel, noteLabel);
+  return { row, read: () => ({ value: readInteger(main), note: note.value.trim() }) };
+}
+
+function combinedStat(stat) {
+  return [stat.value, stat.note].filter(part => part !== null && part !== '').join(' · ');
+}
+
+function sumStats(items) {
+  return items.reduce((total, item) => total + BigInt(item.value ?? 0), 0n);
+}
+
+function statTotals() {
+  const box = node('div', null, 'stat-totals');
+  const attributes = node('p');
+  const skills = node('p');
+  box.append(attributes, skills);
+  function update(attributeSum, skillSum) {
+    attributes.textContent = 'Общая сумма характеристик: ' + attributeSum;
+    skills.textContent = 'Общая сумма статов: ' + skillSum;
+  }
+  return { box, update };
+}
+
 function statEditor(form, entry = {}) {
   const section = node('section', null, 'card');
-  section.append(node('h2', 'Характеристики и статы'));
-  const groups = groupedSkills(entry.skillEntries);
+  const totals = statTotals();
+  section.append(node('h2', 'Характеристики и статы'), totals.box);
+  const stored = normalizedStats(entry);
+  const groups = groupedSkills(stored.skillEntries);
   const readers = [];
   for (const [id, label] of [...statFields, ['', 'Прочие статы и навыки']]) {
     const details = node('details', null, 'stat-group');
     const summary = node('summary');
     summary.append(id ? statBadge(id, label) : node('span', label));
+    const subtotal = node('span', null, 'stat-subtotal');
+    summary.append(subtotal);
     details.append(summary);
+    let main = null;
     if (id) {
-      const [wrapper, input] = namedInput('Значение · ' + label, entry[id]);
-      input.name = id;
-      details.append(wrapper);
+      main = statPairEditor(label, { value: stored[id], note: stored[id + 'Note'] });
+      details.append(main.row);
     }
     const remaining = [...groups.get(id)];
-    const fields = node('div', null, 'fields');
+    const fields = node('div');
     const fixed = (statCatalog[id] ?? []).map(name => {
       const index = remaining.findIndex(item => item.name.trim().toLowerCase() === name.toLowerCase());
       const existing = index === -1 ? undefined : remaining.splice(index, 1)[0];
-      const [wrapper, input] = namedInput(name, existing?.value);
-      fields.append(wrapper);
-      return [name, input];
+      const editor = statPairEditor(name, existing ?? { value: null, note: '' });
+      fields.append(editor.row);
+      return () => ({ name, ...editor.read(), stat: id });
     });
     const custom = collectionEditor({ add: '+ Добавить свой стат', fields: skillFields }, remaining);
     custom.section.className = 'stat-custom';
     details.append(fields, custom.section);
     section.append(details);
-    readers.push(() => [
-      ...fixed.filter(([, input]) => input.value.trim()).map(([name, input]) => ({ name, value: input.value.trim(), stat: id })),
+    readers.push({ id, main, subtotal, read: () => [
+      ...fixed.map(read => read()).filter(item => item.value !== null || item.note),
       ...custom.read().map(item => ({ ...item, stat: id })),
-    ]);
+    ] });
   }
   form.append(section);
-  return () => readers.flatMap(read => read());
+  function readAll() {
+    const result = { skillEntries: [] };
+    let attributeSum = 0n;
+    for (const { id, main, subtotal, read } of readers) {
+      const items = read();
+      subtotal.textContent = 'Сумма статов: ' + sumStats(items);
+      result.skillEntries.push(...items);
+      if (main) {
+        const { value, note } = main.read();
+        result[id] = value;
+        result[id + 'Note'] = note;
+        attributeSum += BigInt(value ?? 0);
+      }
+    }
+    totals.update(attributeSum, sumStats(result.skillEntries));
+    return result;
+  }
+  section.addEventListener('input', readAll);
+  readAll();
+  return readAll;
 }
 
 function renderEditor() {
@@ -249,6 +319,13 @@ function renderEditor() {
   form.append(submit);
   form.addEventListener('submit', event => {
     event.preventDefault();
+    for (const input of form.querySelectorAll('[data-integer]')) {
+      if (!input.value || readInteger(input) !== null) continue;
+      input.setCustomValidity('Введите целое число в пределах ±9 007 199 254 740 991.');
+      input.reportValidity();
+      input.setCustomValidity('');
+      return;
+    }
     for (const field of form.querySelectorAll('[required]')) {
       if (field.value.trim()) continue;
       field.value = '';
@@ -258,7 +335,7 @@ function renderEditor() {
       return;
     }
     const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
-    if (readStats) data.skillEntries = readStats();
+    if (readStats) Object.assign(data, readStats());
     for (const [key, read] of collections) data[key] = read();
     const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
     const entry = { ...route.item, ...data, id };
@@ -309,28 +386,37 @@ function renderDetail() {
 
 function renderStats(entry, shareText) {
   const section = node('section', null, 'card');
-  section.append(node('h2', 'Характеристики и статы'));
-  const groups = groupedSkills(entry.skillEntries);
+  const totals = statTotals();
+  const stored = normalizedStats(entry);
+  const attributeSum = sumStats(statFields.map(([id]) => ({ value: stored[id] })));
+  totals.update(attributeSum, sumStats(stored.skillEntries));
+  section.append(node('h2', 'Характеристики и статы'), totals.box);
+  shareText.push('', ...Array.from(totals.box.children, element => element.textContent));
+  const groups = groupedSkills(stored.skillEntries);
   for (const [id, label] of [...statFields, ['', 'Прочие статы и навыки']]) {
     const items = groups.get(id);
     if (!id && !items.length) continue;
     const details = node('details', null, 'stat-group');
     const summary = node('summary');
     summary.append(id ? statBadge(id, label) : node('span', label));
-    if (entry[id]) summary.append(node('strong', entry[id], 'stat-value'));
+    const main = id ? combinedStat({ value: stored[id], note: stored[id + 'Note'] }) : '';
+    if (main) summary.append(node('strong', main, 'stat-value'));
+    const subtotal = 'Сумма статов: ' + sumStats(items);
+    summary.append(node('span', subtotal, 'stat-subtotal'));
     details.append(summary);
     const list = node('dl', null, 'stat-list');
     const remaining = [...items];
     const catalog = (statCatalog[id] ?? []).map(name => {
       const index = remaining.findIndex(item => item.name.trim().toLowerCase() === name.toLowerCase());
-      return index === -1 ? { name } : remaining.splice(index, 1)[0];
+      return index === -1 ? { name, value: null, note: '' } : remaining.splice(index, 1)[0];
     });
     for (const item of [...catalog, ...remaining]) {
-      list.append(node('dt', item.name), node('dd', item.value || '—'));
+      list.append(node('dt', item.name), node('dd', combinedStat(item) || '—'));
     }
-    if (entry[id] || items.length) {
-      shareText.push('', entry[id] ? label + ': ' + entry[id] : label);
-      for (const item of items) shareText.push(item.name + (item.value ? ': ' + item.value : ''));
+    shareText.push('', main ? label + ': ' + main : label, subtotal);
+    for (const item of items) {
+      const values = combinedStat(item);
+      shareText.push(item.name + (values ? ': ' + values : ''));
     }
     details.append(list);
     section.append(details);
