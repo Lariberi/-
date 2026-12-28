@@ -1,4 +1,32 @@
 // Field IDs also identify saved values. Keep them stable when extending the sheet.
+const statColors = {
+  strength: '#ff0000',
+  dexterity: '#00ff00',
+  endurance: '#ffff00',
+  intellect: '#00ffff',
+  wisdom: '#ff00ff',
+  charisma: '#000000',
+};
+const statFields = [
+  ['strength', 'Сила'], ['dexterity', 'Ловкость'], ['endurance', 'Выносливость'],
+  ['intellect', 'Интеллект'], ['wisdom', 'Мудрость'], ['charisma', 'Харизма'],
+];
+
+const characterCollections = [
+  { id: 'skillEntries', title: 'Навыки', add: '+ Добавить навык', fields: [
+    ['name', 'Название навыка', 'text', true], ['value', 'Ранг и модификаторы', 'text'],
+    ['stat', 'Связанная характеристика', 'stat'],
+  ] },
+  { id: 'inventory', title: 'Инвентарь', add: '+ Добавить предмет', fields: [
+    ['name', 'Название предмета', 'text', true], ['weight', 'Вес', 'number', true],
+    ['durability', 'Прочность', 'text', true],
+  ] },
+  { id: 'spellEntries', title: 'Заклинания', add: '+ Создать заклинание', fields: [
+    ['name', 'Название заклинания', 'text', true], ['mana', 'Маназатраты', 'number', true],
+    ['description', 'Описание заклинания', 'textarea', true],
+  ] },
+];
+
 const characterSections = [
   ['Личность', [
     ['name', 'Имя'], ['alias', 'Прозвище или роль'], ['age', 'Возраст'],
@@ -8,16 +36,14 @@ const characterSections = [
   ]],
   ['Путь и магия', [
     ['path', 'Путь'], ['stage', 'Этап'], ['magic', 'Магия и аспекты', true],
-    ['pathNotes', 'Условия и эффекты пути', true], ['spells', 'Заклинания', true],
+    ['pathNotes', 'Условия и эффекты пути', true], ['spells', 'Заметки о заклинаниях', true],
   ]],
   ['Состояние и ресурсы', [
     ['health', 'ХП'], ['mana', 'Мана'], ['effort', 'Усердие'],
     ['fatigue', 'Усталость'], ['luck', 'Удача'], ['injuries', 'Травмы', true],
   ]],
   ['Характеристики', [
-    ['strength', 'Сила'], ['dexterity', 'Ловкость'], ['endurance', 'Выносливость'],
-    ['intellect', 'Интеллект'], ['wisdom', 'Мудрость'], ['charisma', 'Харизма'],
-    ['initiative', 'Инициатива'],
+    ...statFields, ['initiative', 'Инициатива'],
   ]],
   ['Навыки и снаряжение', [
     ['rules', 'Правила и ограничения навыков', true],

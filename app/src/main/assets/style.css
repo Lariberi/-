@@ -70,3 +70,14 @@ textarea { min-height: 7rem; resize: vertical; }
 .prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 dt { color: var(--muted); }
 dd { margin: 0 0 .8rem; }
+.stat-badge {
+  display: inline-block; justify-self: start; max-width: 100%; padding: .18rem .55rem;
+  border: 1px solid #888; border-radius: .45rem; font-size: .88rem; font-weight: 700;
+}
+.entry {
+  min-width: 0; margin: .65rem 0; padding: .7rem;
+  border: 1px solid var(--muted); border-radius: .7rem;
+}
+.entry legend { padding: 0 .3rem; }
+.entry h3, .entry p { margin: 0 0 .35rem; }
+.entry button { background: var(--background); }

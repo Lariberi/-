@@ -115,6 +115,60 @@ function sections() {
   return route.tab === 'characters' ? characterSections : loreSections;
 }
 
+function statBadge(id, text) {
+  const badge = node('span', text, 'stat-badge');
+  badge.style.backgroundColor = statColors[id];
+  badge.style.color = contrastColor(statColors[id]);
+  return badge;
+}
+
+function collectionEditor(collection, items) {
+  const section = node('section', null, 'card');
+  const entries = node('div');
+  function addItem(item = {}) {
+    const row = node('fieldset', null, 'entry');
+    row.append(node('legend', item.name || collection.title));
+    const grid = node('div', null, 'fields');
+    for (const [id, label, type, required] of collection.fields) {
+      const wrapper = node('label', label);
+      let input;
+      if (type === 'stat') {
+        input = node('select');
+        for (const [value, name] of [['', 'Без привязки'], ...statFields]) {
+          const option = node('option', name);
+          option.value = value;
+          input.append(option);
+        }
+      } else {
+        input = node(type === 'textarea' ? 'textarea' : 'input');
+        if (type !== 'textarea') input.type = type;
+        if (type === 'number') {
+          input.min = '0';
+          input.step = 'any';
+        }
+      }
+      if (type === 'textarea') wrapper.style.gridColumn = '1 / -1';
+      input.dataset.field = id;
+      input.value = item[id] ?? '';
+      input.required = Boolean(required);
+      wrapper.append(input);
+      grid.append(wrapper);
+    }
+    row.append(grid, button('Убрать', () => row.remove()));
+    entries.append(row);
+    return row;
+  }
+  for (const item of items) addItem(item);
+  section.append(node('h2', collection.title), entries,
+    button(collection.add, () => addItem().querySelector('input').focus(), 'primary'));
+  return {
+    section,
+    read: () => Array.from(entries.children, row => Object.fromEntries(
+      Array.from(row.querySelectorAll('[data-field]'), input => [input.dataset.field, input.value.trim()]),
+    )),
+  };
+}
+
 function renderEditor() {
   const character = route.tab === 'characters';
   const title = route.item ? 'Редактирование' : (character ? 'Новый персонаж' : 'Новая запись');
@@ -124,7 +178,8 @@ function renderEditor() {
     section.append(node('h2', heading));
     const grid = node('div', null, 'fields');
     for (const [id, label, multiline] of fields) {
-      const wrapper = node('label', label);
+      const wrapper = node('label', statColors[id] ? null : label);
+      if (statColors[id]) wrapper.append(statBadge(id, label));
       const input = node(multiline ? 'textarea' : 'input');
       input.name = id;
       input.value = route.item?.[id] ?? '';
@@ -136,18 +191,24 @@ function renderEditor() {
     section.append(grid);
     form.append(section);
   }
+  const collections = character ? characterCollections.map(collection => {
+    const editor = collectionEditor(collection, route.item?.[collection.id] ?? []);
+    form.append(editor.section);
+    return [collection.id, editor.read];
+  }) : [];
   const submit = node('button', 'Сохранить', 'primary');
   submit.type = 'submit';
   form.append(submit);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
-    const name = form.elements.namedItem(character ? 'name' : 'title');
-    if (!name.value.trim()) {
-      name.value = '';
-      name.reportValidity();
+    for (const field of form.querySelectorAll('[required]')) {
+      if (field.value.trim()) continue;
+      field.value = '';
+      field.reportValidity();
       return;
     }
+    const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+    for (const [key, read] of collections) data[key] = read();
     const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
     const entry = { ...route.item, ...data, id };
     const entries = state[route.tab];
@@ -179,10 +240,51 @@ function renderDetail() {
     const list = node('dl');
     shareText.push('', heading);
     for (const [id, label] of filled) {
-      list.append(node('dt', label), node('dd', entry[id], 'prose'));
+      const term = node('dt', statColors[id] ? null : label);
+      if (statColors[id]) term.append(statBadge(id, label));
+      list.append(term, node('dd', entry[id], 'prose'));
       shareText.push(label + ': ' + entry[id]);
     }
     section.append(node('h2', heading), list);
+    screen.append(section);
+  }
+  if (route.tab === 'characters') renderCollections(entry, shareText);
+}
+
+function renderCollections(entry, shareText) {
+  for (const collection of characterCollections) {
+    const items = entry[collection.id] ?? [];
+    if (!items.length) continue;
+    const section = node('section', null, 'card');
+    section.append(node('h2', collection.title));
+    shareText.push('', collection.title);
+    if (collection.id === 'inventory') {
+      const total = items.reduce((sum, item) => sum + Number(item.weight), 0);
+      const label = 'Общий вес: ' + new Intl.NumberFormat('ru', { maximumFractionDigits: 6 }).format(total);
+      section.append(node('p', label, 'muted'));
+      shareText.push(label);
+    }
+    for (const item of items) {
+      const card = node('article', null, 'entry');
+      card.append(node('h3', item.name));
+      shareText.push('', item.name);
+      for (const [id, label, type] of collection.fields) {
+        if (id === 'name' || !item[id]) continue;
+        if (type === 'stat') {
+          const stat = statFields.find(([key]) => key === item.stat);
+          if (!stat) continue;
+          const value = entry[stat[0]];
+          const linked = value ? stat[1] + ' · ' + value : stat[1];
+          card.append(statBadge(stat[0], linked));
+          shareText.push(label + ': ' + linked);
+        } else {
+          const text = label + ': ' + item[id];
+          card.append(node('p', text, 'prose'));
+          shareText.push(text);
+        }
+      }
+      section.append(card);
+    }
     screen.append(section);
   }
 }
