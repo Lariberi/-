@@ -54,11 +54,11 @@ const characterCollections = [
   { id: 'inventory', title: 'Инвентарь', add: '+ Добавить предмет', fields: [
     ['name', 'Название предмета', 'text', true], ['weight', 'Вес', 'number', true],
     ['durability', 'Прочность', 'text', true], ['description', 'Описание предмета', 'textarea'],
-  ] },
+  ], imageLabel: 'Изображение предмета' },
   { id: 'spellEntries', title: 'Заклинания', add: '+ Создать заклинание', fields: [
     ['name', 'Название заклинания', 'text', true], ['mana', 'Маназатраты', 'number', true],
     ['description', 'Описание заклинания', 'textarea', true],
-  ] },
+  ], imageLabel: 'Изображение заклинания' },
 ];
 
 const characterSections = [
@@ -66,7 +66,7 @@ const characterSections = [
     ['name', 'Имя'], ['alias', 'Прозвище или роль'], ['age', 'Возраст'],
     ['class', 'Класс и ремесло'], ['scenario', 'Сценарий'],
     ['beliefs', 'Убеждения и их эффекты', true], ['education', 'Образование'],
-    ['traits', 'Особенности', true], ['pet', 'Питомец'],
+    ['traits', 'Особенности', true],
   ]],
   ['Путь и магия', [
     ['path', 'Путь'], ['stage', 'Этап'], ['magic', 'Магия и аспекты', true],

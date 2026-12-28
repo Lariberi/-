@@ -90,8 +90,33 @@ function render() {
   else if (route.page === 'edit') renderEditor();
   else if (route.page === 'detail') renderDetail();
   else renderList();
+  resizeTextFields(screen);
   window.scrollTo(0, 0);
 }
+
+function textField(long = false) {
+  const field = node('textarea', null, 'autogrow');
+  field.rows = long ? 3 : 1;
+  return field;
+}
+
+function resizeTextField(field) {
+  if (!field.clientWidth) return;
+  field.style.height = 'auto';
+  field.style.height = field.scrollHeight + field.offsetHeight - field.clientHeight + 'px';
+}
+
+function resizeTextFields(container) {
+  container.querySelectorAll('textarea.autogrow').forEach(resizeTextField);
+}
+
+screen.addEventListener('input', event => {
+  if (event.target.matches('textarea.autogrow')) resizeTextField(event.target);
+});
+screen.addEventListener('toggle', event => {
+  if (event.target instanceof HTMLDetailsElement && event.target.open) resizeTextFields(event.target);
+}, true);
+window.addEventListener('resize', () => resizeTextFields(screen));
 
 function renderList() {
   const character = route.tab === 'characters';
@@ -106,8 +131,12 @@ function renderList() {
   for (const entry of entries) {
     const card = button(null, () => navigate('detail', entry), 'card list-button');
     const subtitle = character ? [entry.class, entry.path].filter(Boolean).join(' · ') : entry.category;
-    card.append(node('strong', character ? entry.name : entry.title));
-    if (subtitle) card.append(node('small', subtitle));
+    const text = node('span', null, 'record-label');
+    text.append(node('strong', character ? entry.name : entry.title));
+    if (subtitle) text.append(node('small', subtitle));
+    const picture = character ? imageElement(entry.image, '', 'record-thumbnail') : null;
+    if (picture) card.append(picture);
+    card.append(text);
     screen.append(card);
   }
 }
@@ -126,14 +155,17 @@ function statBadge(id, text) {
 function collectionEditor(collection, items) {
   const section = node('section', null, 'card');
   const entries = node('div');
+  const pictures = new WeakMap();
   function addItem(item = {}) {
     const row = node('fieldset', null, 'entry');
     if (item.name || collection.title) row.append(node('legend', item.name || collection.title));
     const grid = node('div', null, 'fields');
     for (const [id, label, type, required] of collection.fields) {
-      const wrapper = node('label', label);
-      const input = node(type === 'textarea' ? 'textarea' : 'input');
-      if (type !== 'textarea') input.type = type === 'integer' ? 'number' : type;
+      const wrapper = node('label');
+      const valueLabel = id === 'value' || id === 'note';
+      wrapper.append(node('span', label, valueLabel ? 'visually-hidden' : null));
+      const input = type === 'number' || type === 'integer' ? node('input') : textField(type === 'textarea');
+      if (input.tagName === 'INPUT') input.type = 'number';
       if (type === 'number') {
         input.min = '0';
         input.step = 'any';
@@ -144,12 +176,19 @@ function collectionEditor(collection, items) {
         input.step = '1';
         input.dataset.integer = '';
       }
+      if (valueLabel) input.placeholder = id === 'value' ? '0' : '…';
       input.value = item[id] ?? '';
       input.required = Boolean(required);
       wrapper.append(input);
       grid.append(wrapper);
     }
-    row.append(grid, button('Убрать', () => {
+    row.append(grid);
+    if (collection.imageLabel) {
+      const picture = imageEditor(collection.imageLabel, item.image);
+      pictures.set(row, picture);
+      row.append(picture.panel);
+    }
+    row.append(button('Убрать', () => {
       row.remove();
       entries.dispatchEvent(new Event('input', { bubbles: true }));
     }));
@@ -159,14 +198,18 @@ function collectionEditor(collection, items) {
   for (const item of items) addItem(item);
   if (collection.title) section.append(node('h2', collection.title));
   section.append(entries,
-    button(collection.add, () => addItem().querySelector('input').focus(), 'primary'));
+    button(collection.add, () => addItem().querySelector('textarea').focus(), 'primary'));
   return {
     section,
-    read: () => Array.from(entries.children, row => Object.fromEntries(
-      Array.from(row.querySelectorAll('[data-field]'), input => [
-        input.dataset.field, input.hasAttribute('data-integer') ? readInteger(input) : input.value.trim(),
-      ]),
-    )),
+    read: () => Array.from(entries.children, row => {
+      const item = Object.fromEntries(
+        Array.from(row.querySelectorAll('[data-field]'), input => [
+          input.dataset.field, input.hasAttribute('data-integer') ? readInteger(input) : input.value.trim(),
+        ]),
+      );
+      if (pictures.has(row)) item.image = pictures.get(row).read();
+      return item;
+    }),
   };
 }
 
@@ -181,14 +224,16 @@ function groupedSkills(items = []) {
   return groups;
 }
 
-function namedInput(label, value, integer = false) {
-  const wrapper = node('label', label);
-  const input = node('input');
+function namedInput(label, value, integer = false, quiet = false) {
+  const wrapper = node('label');
+  wrapper.append(node('span', label, quiet ? 'visually-hidden' : null));
+  const input = integer ? node('input') : textField();
   if (integer) {
     input.type = 'number';
     input.step = '1';
     input.dataset.integer = '';
   }
+  if (quiet) input.placeholder = integer ? '0' : '…';
   input.value = value ?? '';
   wrapper.append(input);
   return [wrapper, input];
@@ -201,8 +246,8 @@ function readInteger(input) {
 function statPairEditor(name, stat) {
   const row = node('fieldset', null, 'stat-pair');
   row.append(node('legend', name));
-  const [mainLabel, main] = namedInput('Основное значение', stat.value, true);
-  const [noteLabel, note] = namedInput('Второстепенное значение', stat.note);
+  const [mainLabel, main] = namedInput('Основное значение', stat.value, true, true);
+  const [noteLabel, note] = namedInput('Второстепенное значение', stat.note, false, true);
   row.append(mainLabel, noteLabel);
   return { row, read: () => ({ value: readInteger(main), note: note.value.trim() }) };
 }
@@ -287,6 +332,34 @@ function statEditor(form, entry = {}) {
   return readAll;
 }
 
+function characterExtras(form, entry = {}) {
+  const section = node('details', null, 'card');
+  section.append(node('summary', 'Расширенные настройки'));
+  const portrait = imageEditor('Фото персонажа', entry.image);
+  section.append(portrait.panel);
+  const petPanel = node('div');
+  let pet = null;
+  function showPet(name = '', image = '') {
+    const [label, input] = namedInput('Имя пэта', name);
+    const picture = imageEditor('Фото пэта', image);
+    pet = { input, picture };
+    petPanel.replaceChildren(node('h3', 'Пэт'), label, picture.panel,
+      button('Убрать пэта', () => { pet = null; showAddPet(); }));
+    resizeTextField(input);
+  }
+  function showAddPet() {
+    petPanel.replaceChildren(button('+ Добавить пэта', () => {
+      showPet();
+      pet.input.focus();
+    }));
+  }
+  section.append(petPanel);
+  form.append(section);
+  if (entry.pet || entry.petImage) showPet(entry.pet, entry.petImage);
+  else showAddPet();
+  return () => ({ image: portrait.read(), pet: pet?.input.value.trim() ?? '', petImage: pet?.picture.read() ?? '' });
+}
+
 function renderEditor() {
   const character = route.tab === 'characters';
   const title = route.item ? 'Редактирование' : (character ? 'Новый персонаж' : 'Новая запись');
@@ -297,7 +370,7 @@ function renderEditor() {
     const grid = node('div', null, 'fields');
     for (const [id, label, multiline] of fields) {
       const wrapper = node('label', label);
-      const input = node(multiline ? 'textarea' : 'input');
+      const input = textField(multiline);
       input.name = id;
       input.value = route.item?.[id] ?? '';
       input.required = id === 'name' || id === 'title';
@@ -314,11 +387,16 @@ function renderEditor() {
     form.append(editor.section);
     return [collection.id, editor.read];
   }) : [];
+  const readExtras = character ? characterExtras(form, route.item) : null;
   const submit = node('button', 'Сохранить', 'primary');
   submit.type = 'submit';
   form.append(submit);
   form.addEventListener('submit', event => {
     event.preventDefault();
+    if (form.querySelector('[data-loading-image]')) {
+      alert('Дождитесь окончания подготовки изображения.');
+      return;
+    }
     for (const input of form.querySelectorAll('[data-integer]')) {
       if (!input.value || readInteger(input) !== null) continue;
       input.setCustomValidity('Введите целое число в пределах ±9 007 199 254 740 991.');
@@ -336,6 +414,7 @@ function renderEditor() {
     }
     const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
     if (readStats) Object.assign(data, readStats());
+    if (readExtras) Object.assign(data, readExtras());
     for (const [key, read] of collections) data[key] = read();
     const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
     const entry = { ...route.item, ...data, id };
@@ -365,6 +444,8 @@ function renderDetail() {
         save({ [route.tab]: state[route.tab].filter(item => item.id !== entry.id) })) showList();
   }));
   screen.append(node('h1', title), actions);
+  const portrait = imageElement(entry.image, 'Фото персонажа');
+  if (portrait) screen.append(portrait);
   for (const [heading, fields] of sections()) {
     const filled = fields.filter(([id]) => id !== 'name' && id !== 'title' && entry[id]);
     if (!filled.length) continue;
@@ -379,6 +460,15 @@ function renderDetail() {
     screen.append(section);
   }
   if (route.tab === 'characters') {
+    if (entry.pet || entry.petImage) {
+      const pet = node('section', null, 'card');
+      pet.append(node('h2', 'Пэт'));
+      if (entry.pet) pet.append(node('p', entry.pet, 'prose'));
+      const photo = imageElement(entry.petImage, 'Фото пэта');
+      if (photo) pet.append(photo);
+      screen.append(pet);
+      if (entry.pet) shareText.push('', 'Пэт: ' + entry.pet);
+    }
     renderStats(entry, shareText);
     renderCollections(entry, shareText);
   }
@@ -440,6 +530,8 @@ function renderCollections(entry, shareText) {
     for (const item of items) {
       const card = node('article', null, 'entry');
       card.append(node('h3', item.name));
+      const photo = imageElement(item.image, collection.imageLabel);
+      if (photo) card.append(photo);
       shareText.push('', item.name);
       for (const [id, label] of collection.fields) {
         if (id === 'name' || !item[id]) continue;

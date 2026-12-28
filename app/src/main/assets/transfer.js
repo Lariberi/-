@@ -1,8 +1,8 @@
 'use strict';
 
 const transferTabs = [['characters', 'Персонажи'], ['lore', 'Знания о мире']];
-const partSize = 650;
-const maxParts = 120;
+const partSize = 900;
+const maxParts = 200;
 let incoming = null;
 let transferMessage = '';
 
@@ -57,7 +57,7 @@ function renderTransfer() {
     const count = records.characters.length + records.lore.length;
     const encoded = window.AndroidApp.packTransfer(JSON.stringify({ v: 2, ...records }));
     if (!encoded || encoded.length > partSize * maxParts || count > 200) {
-      alert('Подборка слишком большая. Выберите меньше записей.');
+      alert('Подборка слишком большая для QR. Выберите меньше записей или сократите число изображений в листе.');
       return;
     }
     const id = newTransferId();
@@ -101,7 +101,7 @@ function showTransferCodes(id, parts, index) {
 
 window.receiveTransferPart = text => {
   if (route.page !== 'transfer') return;
-  const match = /^GR1:([a-f0-9]{16}):(\d{1,3}):(\d{1,3}):([A-Za-z0-9_-]{1,650})$/.exec(text);
+  const match = /^GR1:([a-f0-9]{16}):(\d{1,3}):(\d{1,3}):([A-Za-z0-9_-]{1,900})$/.exec(text);
   if (!match) {
     transferMessage = 'Этот QR-код не содержит данных Гримуара.';
     render();
@@ -155,7 +155,7 @@ function decodeTransfer(text) {
     if (![1, 2].includes(payload?.v) || !Array.isArray(payload.characters) || !Array.isArray(payload.lore)) return null;
     const count = payload.characters.length + payload.lore.length;
     if (!count || count > 200) return null;
-    const fields = characterSections.flatMap(([, items]) => items);
+    const fields = [...characterSections.flatMap(([, items]) => items), ['pet']];
     const collections = [
       { id: 'skillEntries', fields: [...skillFields, ['stat']] },
       ...characterCollections,
@@ -163,6 +163,9 @@ function decodeTransfer(text) {
     const characters = payload.characters.map(record => {
       const result = pickText(record, [['id'], ...fields]);
       if (!result.id?.trim() || !result.name?.trim()) throw new Error('Invalid character');
+      for (const key of ['image', 'petImage']) {
+        if (validImage(record[key])) result[key] = record[key];
+      }
       function readStat(value, note) {
         if (payload.v === 1) return splitStat(typeof value === 'string' ? value : null);
         if (value != null && !Number.isSafeInteger(value)) throw new Error('Invalid stat');
@@ -174,12 +177,13 @@ function decodeTransfer(text) {
         result[id] = stat.value;
         result[id + 'Note'] = stat.note;
       }
-      for (const { id, fields: itemFields } of collections) {
+      for (const { id, fields: itemFields, imageLabel } of collections) {
         if (record[id] === undefined) continue;
         if (!Array.isArray(record[id]) || record[id].length > 1000) throw new Error('Invalid collection');
         result[id] = record[id].map(item => {
           const parsed = pickText(item, itemFields);
           if (!parsed.name?.trim()) throw new Error('Invalid item');
+          if (imageLabel && validImage(item.image)) parsed.image = item.image;
           if (id === 'skillEntries') Object.assign(parsed, readStat(item.value, item.note));
           for (const [key, , type, required] of itemFields) {
             if (required && !parsed[key]?.trim()) throw new Error('Missing field');

@@ -4,9 +4,12 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -28,7 +31,9 @@ import java.util.zip.GZIPOutputStream;
 public final class MainActivity extends Activity {
     private static final int TRANSFER_LIMIT = 256 * 1024;
     private static final int QR_PART_LIMIT = 1000;
+    private static final int PICK_IMAGE = 4211;
     private WebView web;
+    private ValueCallback<Uri[]> imagePicker;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -39,9 +44,26 @@ public final class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setAllowContentAccess(true);
         web.getSettings().setBlockNetworkLoads(true);
         web.addJavascriptInterface(this, "AndroidApp");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(
+                    WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (imagePicker != null) imagePicker.onReceiveValue(null);
+                imagePicker = callback;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*");
+                try {
+                    startActivityForResult(pick, PICK_IMAGE);
+                } catch (android.content.ActivityNotFoundException error) {
+                    imagePicker = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return true;
@@ -124,6 +146,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_IMAGE) {
+            Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (imagePicker != null) {
+                ValueCallback<Uri[]> callback = imagePicker;
+                imagePicker = null;
+                callback.onReceiveValue(uri == null ? null : new Uri[] {uri});
+            }
+            return;
+        }
         IntentResult result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
         if (result == null) {
             super.onActivityResult(requestCode, resultCode, data);
