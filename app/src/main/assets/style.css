@@ -33,7 +33,7 @@ main { padding: 1rem 1rem 6rem; }
   margin-bottom: 1.25rem;
 }
 .hero h1, .hero p, .hero button { position: relative; }
-.hero h1 { max-width: 12ch; }
+.hero h1 { max-width: 16ch; overflow-wrap: anywhere; }
 .sigil { position: absolute; top: -.7em; right: -.11em; font: 10rem Georgia, serif; opacity: .13; }
 h1, h2 { font-family: Georgia, serif; line-height: 1.1; }
 h1 { font-size: clamp(2rem, 8vw, 3.2rem); margin: 0 0 .65rem; }
@@ -54,6 +54,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .list-button { display: flex; align-items: center; gap: .75rem; text-align: left; width: 100%; }
 .record-label { min-width: 0; }
+.ordered-row { display: flex; align-items: flex-start; gap: .5rem; }
+.ordered-row .list-button { flex: 1; min-width: 0; }
+.order-controls { display: flex; gap: .25rem; }
+.folder-icon { color: var(--accent); font-size: 1.4rem; }
 .record-thumbnail { width: 3.25rem; height: 3.25rem; flex: none; object-fit: cover; border-radius: .65rem; }
 .record-image { display: block; max-width: 100%; max-height: 18rem; margin: .55rem 0 1rem; border-radius: .75rem; object-fit: contain; }
 .image-editor { padding-top: .25rem; }

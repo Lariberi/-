@@ -52,7 +52,9 @@ function renderTransfer() {
   const create = button('Создать QR', () => {
     const records = { characters: [], lore: [] };
     for (const { tab, record, input } of choices) {
-      if (input.checked) records[tab].push(tab === 'characters' ? { ...record, ...normalizedStats(record) } : record);
+      if (!input.checked) continue;
+      const { folderId, ...shared } = record;
+      records[tab].push(tab === 'characters' ? { ...shared, ...normalizedStats(record) } : shared);
     }
     const count = records.characters.length + records.lore.length;
     const encoded = window.AndroidApp.packTransfer(JSON.stringify({ v: 2, ...records }));
@@ -60,7 +62,7 @@ function renderTransfer() {
       alert('Подборка слишком большая для QR. Выберите меньше записей или сократите число изображений в листе.');
       return;
     }
-    const id = newTransferId();
+    const id = createId();
     const parts = encoded.match(new RegExp('.{1,' + partSize + '}', 'g'));
     showTransferCodes(id, parts, 0);
   }, 'primary');
@@ -69,10 +71,6 @@ function renderTransfer() {
   if (!choices.length) selection.append(node('p', 'Добавьте персонажа или запись о мире.'));
   else selection.append(create);
   screen.append(selection);
-}
-
-function newTransferId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function showTransferCodes(id, parts, index) {
@@ -161,7 +159,7 @@ function decodeTransfer(text) {
       ...characterCollections,
     ];
     const characters = payload.characters.map(record => {
-      const result = pickText(record, [['id'], ...fields]);
+      const result = pickText(record, [['id'], ['author'], ...fields]);
       if (!result.id?.trim() || !result.name?.trim()) throw new Error('Invalid character');
       for (const key of ['image', 'petImage']) {
         if (validImage(record[key])) result[key] = record[key];
@@ -196,7 +194,7 @@ function decodeTransfer(text) {
       return result;
     });
     const lore = payload.lore.map(record => {
-      const result = pickText(record, [['id'], ...loreFields]);
+      const result = pickText(record, [['id'], ['author'], ...loreFields]);
       if (!result.id?.trim() || !result.title?.trim()) throw new Error('Invalid lore');
       return result;
     });
@@ -214,7 +212,7 @@ function contentKey(record) {
       .filter(key => value[key] != null && value[key] !== '' && !(Array.isArray(value[key]) && !value[key].length))
       .map(key => [key, sort(value[key])]));
   };
-  const { id, ...content } = record.name ? { ...record, ...normalizedStats(record) } : record;
+  const { id, folderId, ...content } = record.name ? { ...record, ...normalizedStats(record) } : record;
   return JSON.stringify(sort(content));
 }
 
@@ -243,7 +241,7 @@ function showImport(records) {
           continue;
         }
         existing.add(key);
-        const id = ids.has(record.id) ? newTransferId() : record.id;
+        const id = ids.has(record.id) ? createId() : record.id;
         ids.add(id);
         newEntries.push({ ...record, id });
         added++;

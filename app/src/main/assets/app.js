@@ -16,7 +16,10 @@ let state = load();
 let route = { tab: 'characters', page: 'list' };
 
 function load() {
-  const defaults = { characters: [], lore: starterLore, theme: 'plum', custom: palettes.plum.slice(1), font: 16 };
+  const defaults = {
+    characters: [], lore: starterLore, folders: { characters: [], lore: [] }, authorName: '',
+    theme: 'plum', custom: palettes.plum.slice(1), font: 16,
+  };
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem('grimoire.v1')) };
   } catch {
@@ -50,6 +53,10 @@ function button(name, action, className) {
   return element;
 }
 
+function createId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function navigate(page, item) {
   stack.push(route);
   route = { ...route, page, item };
@@ -63,10 +70,19 @@ window.goBack = () => {
   return true;
 };
 
-function showList() {
+function showList(folderId = '') {
   stack.length = 0;
   route = { tab: route.tab, page: 'list' };
+  if (folderId && currentFolders().some(folder => folder.id === folderId)) {
+    stack.push(route);
+    route = { ...route, folderId };
+  }
   render();
+}
+
+function showRecord(entry) {
+  showList(recordFolderId(entry));
+  navigate('detail', entry);
 }
 
 back.addEventListener('click', window.goBack);
@@ -89,6 +105,8 @@ function render() {
   else if (route.page === 'transfer') renderTransfer();
   else if (route.page === 'edit') renderEditor();
   else if (route.page === 'detail') renderDetail();
+  else if (route.page === 'folderEdit') renderFolderEditor();
+  else if (route.page === 'move') renderMove();
   else renderList();
   resizeTextFields(screen);
   window.scrollTo(0, 0);
@@ -120,15 +138,29 @@ window.addEventListener('resize', () => resizeTextFields(screen));
 
 function renderList() {
   const character = route.tab === 'characters';
+  const folders = currentFolders();
+  const folder = folders.find(item => item.id === route.folderId);
+  const entries = recordsInFolder(folder?.id);
   const hero = node('section', null, 'hero');
   const sigil = node('span', character ? '♞' : '◇', 'sigil');
   sigil.setAttribute('aria-hidden', 'true');
-  hero.append(sigil, node('h1', character ? 'Персонажи' : 'Знания о мире'),
-    button(character ? '+ Создать персонажа' : '+ Добавить запись', () => navigate('edit'), 'primary'));
+  const actions = node('div', null, 'actions');
+  actions.append(button(character ? '+ Создать персонажа' : '+ Добавить запись', () => navigate('edit'), 'primary'));
+  actions.append(folder
+    ? button('Переименовать папку', () => navigate('folderEdit', folder))
+    : button('+ Новая папка', () => navigate('folderEdit')));
+  if (entries.length > 1 || (!folder && folders.length > 1)) {
+    actions.append(button(route.ordering ? 'Готово' : 'Изменить порядок', () => {
+      route = { ...route, ordering: !route.ordering };
+      refreshListPosition();
+    }));
+  }
+  hero.append(sigil, node('h1', folder?.name ?? (character ? 'Персонажи' : 'Знания о мире')), actions);
   screen.append(hero);
-  const entries = state[route.tab];
-  if (!entries.length) screen.append(node('p', character ? 'Здесь появятся ваши персонажи.' : 'Здесь появятся записи о мире.', 'muted'));
-  for (const entry of entries) {
+  if (!folder) renderFolders(folders);
+  if (!entries.length) screen.append(node('p', folder ? 'В папке пока нет записей.' : 'Вне папок пока нет записей.', 'muted'));
+  if (!folder && folders.length && entries.length) screen.append(node('h2', 'Без папки'));
+  entries.forEach((entry, index) => {
     const card = button(null, () => navigate('detail', entry), 'card list-button');
     const subtitle = character ? [entry.class, entry.path].filter(Boolean).join(' · ') : entry.category;
     const text = node('span', null, 'record-label');
@@ -137,8 +169,15 @@ function renderList() {
     const picture = character ? imageElement(entry.image, '', 'record-thumbnail') : null;
     if (picture) card.append(picture);
     card.append(text);
-    screen.append(card);
-  }
+    const row = node('div', null, 'ordered-row');
+    row.append(card);
+    if (route.ordering) {
+      row.append(orderControls(entries, index, entry.name || entry.title, (first, second) => {
+        if (save({ [route.tab]: swapped(state[route.tab], first, second) })) refreshListPosition();
+      }));
+    }
+    screen.append(row);
+  });
 }
 
 function sections() {
@@ -416,14 +455,11 @@ function renderEditor() {
     if (readStats) Object.assign(data, readStats());
     if (readExtras) Object.assign(data, readExtras());
     for (const [key, read] of collections) data[key] = read();
-    const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
-    const entry = { ...route.item, ...data, id };
+    const metadata = route.item ?? { id: createId(), author: state.authorName, folderId: route.folderId ?? '' };
+    const entry = { ...metadata, ...data };
     const entries = state[route.tab];
-    const updated = route.item ? entries.map(item => item.id === id ? entry : item) : [entry, ...entries];
-    if (save({ [route.tab]: updated })) {
-      showList();
-      navigate('detail', entry);
-    }
+    const updated = route.item ? entries.map(item => item.id === entry.id ? entry : item) : [entry, ...entries];
+    if (save({ [route.tab]: updated })) showRecord(entry);
   });
   form.addEventListener('invalid', event => {
     const group = event.target.closest('details');
@@ -437,13 +473,16 @@ function renderDetail() {
   const title = entry.name || entry.title;
   const actions = node('div', null, 'actions');
   const shareText = [title];
+  const author = 'Создатель: ' + (entry.author || 'не указан');
+  shareText.push(author);
   actions.append(button('Изменить', () => navigate('edit', entry)));
+  if (currentFolders().length) actions.append(button('Переместить', () => navigate('move', entry)));
   actions.append(button('Поделиться', () => share(title, shareText.join('\n')), 'primary'));
   actions.append(button('Удалить', () => {
     if (confirm('Удалить «' + title + '»?') &&
-        save({ [route.tab]: state[route.tab].filter(item => item.id !== entry.id) })) showList();
+        save({ [route.tab]: state[route.tab].filter(item => item.id !== entry.id) })) showList(recordFolderId(entry));
   }));
-  screen.append(node('h1', title), actions);
+  screen.append(node('h1', title), node('p', author, 'muted'), actions);
   const portrait = imageElement(entry.image, 'Фото персонажа');
   if (portrait) screen.append(portrait);
   for (const [heading, fields] of sections()) {
@@ -577,6 +616,27 @@ function applyTheme() {
 }
 
 function renderSettings() {
+  const profile = node('form', null, 'card');
+  const [nameLabel, nameInput] = namedInput('Ваше имя', state.authorName);
+  nameInput.maxLength = 100;
+  nameInput.autocomplete = 'name';
+  const saveName = node('button', 'Сохранить имя', 'primary');
+  saveName.type = 'submit';
+  const profileStatus = node('span', null, 'muted');
+  profileStatus.setAttribute('role', 'status');
+  const profileActions = node('div', null, 'actions');
+  profileActions.append(saveName, profileStatus);
+  profile.append(nameLabel, profileActions);
+  nameInput.addEventListener('input', () => { profileStatus.textContent = ''; });
+  profile.addEventListener('submit', event => {
+    event.preventDefault();
+    const authorName = nameInput.value.trim();
+    if (save({ authorName })) {
+      nameInput.value = authorName;
+      resizeTextField(nameInput);
+      profileStatus.textContent = 'Имя сохранено.';
+    }
+  });
   const themes = node('section', null, 'card');
   const choices = node('div', null, 'palettes');
   for (const [id, [label, ...colors]] of Object.entries(palettes)) {
@@ -619,7 +679,7 @@ function renderSettings() {
   }
   font.addEventListener('change', () => { if (save({ font: Number(font.value) })) applyTheme(); });
   size.append(font);
-  screen.append(node('h1', 'Настройки'), themes, size);
+  screen.append(node('h1', 'Настройки'), profile, themes, size);
 }
 
 render();
