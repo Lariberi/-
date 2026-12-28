@@ -1,0 +1,267 @@
+'use strict';
+
+const palettes = {
+  plum: ['Слива и золото', '#1f1729', '#2e223a', '#e8b974', '#f7ecde'],
+  forest: ['Лес и медь', '#112522', '#1c3530', '#edb79a', '#f3eee1'],
+  ocean: ['Индиго и лёд', '#141b35', '#232d4a', '#a8d7f0', '#f5f3ff'],
+  parchment: ['Пергамент и бордо', '#f6eddb', '#fff8ed', '#842d44', '#332020'],
+};
+const loreFields = [['title', 'Название'], ['category', 'Категория'], ['body', 'Текст записи', true]];
+const loreSections = [['Запись', loreFields]];
+const screen = document.querySelector('#screen');
+const back = document.querySelector('#back');
+const tabs = document.querySelectorAll('[data-tab]');
+const stack = [];
+let state = load();
+let route = { tab: 'characters', page: 'list' };
+
+function load() {
+  const defaults = { characters: [], lore: starterLore, theme: 'plum', custom: palettes.plum.slice(1), font: 16 };
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem('grimoire.v1')) };
+  } catch {
+    return defaults;
+  }
+}
+
+function save(changes) {
+  const next = { ...state, ...changes };
+  try {
+    localStorage.setItem('grimoire.v1', JSON.stringify(next));
+    state = next;
+    return true;
+  } catch {
+    alert('Не удалось сохранить данные. Проверьте свободное место на устройстве.');
+    return false;
+  }
+}
+
+function node(tag, name, className) {
+  const element = document.createElement(tag);
+  if (name != null) element.textContent = name;
+  if (className) element.className = className;
+  return element;
+}
+
+function button(name, action, className) {
+  const element = node('button', name, className);
+  element.type = 'button';
+  element.addEventListener('click', action);
+  return element;
+}
+
+function navigate(page, item) {
+  stack.push(route);
+  route = { ...route, page, item };
+  render();
+}
+
+window.goBack = () => {
+  if (!stack.length) return false;
+  route = stack.pop();
+  render();
+  return true;
+};
+
+function showList() {
+  stack.length = 0;
+  route = { tab: route.tab, page: 'list' };
+  render();
+}
+
+back.addEventListener('click', window.goBack);
+document.querySelector('#settings').addEventListener('click', () => navigate('settings'));
+tabs.forEach(tab => tab.addEventListener('click', () => {
+  route.tab = tab.dataset.tab;
+  showList();
+}));
+
+function render() {
+  applyTheme();
+  screen.replaceChildren();
+  back.hidden = !stack.length;
+  document.querySelector('#settings').hidden = route.page === 'settings';
+  tabs.forEach(tab => {
+    if (tab.dataset.tab === route.tab) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  });
+  if (route.page === 'settings') renderSettings();
+  else if (route.page === 'edit') renderEditor();
+  else if (route.page === 'detail') renderDetail();
+  else renderList();
+  window.scrollTo(0, 0);
+}
+
+function renderList() {
+  const character = route.tab === 'characters';
+  const hero = node('section', null, 'hero');
+  const sigil = node('span', character ? '♞' : '◇', 'sigil');
+  sigil.setAttribute('aria-hidden', 'true');
+  hero.append(sigil, node('h1', character ? 'Персонажи' : 'Знания о мире'),
+    button(character ? '+ Создать персонажа' : '+ Добавить запись', () => navigate('edit'), 'primary'));
+  screen.append(hero);
+  const entries = state[route.tab];
+  if (!entries.length) screen.append(node('p', character ? 'Здесь появятся ваши персонажи.' : 'Здесь появятся записи о мире.', 'muted'));
+  for (const entry of entries) {
+    const card = button(null, () => navigate('detail', entry), 'card list-button');
+    const subtitle = character ? [entry.class, entry.path].filter(Boolean).join(' · ') : entry.category;
+    card.append(node('strong', character ? entry.name : entry.title));
+    if (subtitle) card.append(node('small', subtitle));
+    screen.append(card);
+  }
+}
+
+function sections() {
+  return route.tab === 'characters' ? characterSections : loreSections;
+}
+
+function renderEditor() {
+  const character = route.tab === 'characters';
+  const title = route.item ? 'Редактирование' : (character ? 'Новый персонаж' : 'Новая запись');
+  const form = node('form');
+  for (const [heading, fields] of sections()) {
+    const section = node('section', null, 'card');
+    section.append(node('h2', heading));
+    const grid = node('div', null, 'fields');
+    for (const [id, label, multiline] of fields) {
+      const wrapper = node('label', label);
+      const input = node(multiline ? 'textarea' : 'input');
+      input.name = id;
+      input.value = route.item?.[id] ?? '';
+      input.required = id === 'name' || id === 'title';
+      if (multiline) wrapper.style.gridColumn = '1 / -1';
+      wrapper.append(input);
+      grid.append(wrapper);
+    }
+    section.append(grid);
+    form.append(section);
+  }
+  const submit = node('button', 'Сохранить', 'primary');
+  submit.type = 'submit';
+  form.append(submit);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+    const name = form.elements.namedItem(character ? 'name' : 'title');
+    if (!name.value.trim()) {
+      name.value = '';
+      name.reportValidity();
+      return;
+    }
+    const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+    const entry = { ...route.item, ...data, id };
+    const entries = state[route.tab];
+    const updated = route.item ? entries.map(item => item.id === id ? entry : item) : [entry, ...entries];
+    if (save({ [route.tab]: updated })) {
+      showList();
+      navigate('detail', entry);
+    }
+  });
+  screen.append(node('h1', title), form);
+}
+
+function renderDetail() {
+  const entry = route.item;
+  const title = entry.name || entry.title;
+  const actions = node('div', null, 'actions');
+  const shareText = [title];
+  actions.append(button('Изменить', () => navigate('edit', entry)));
+  actions.append(button('Поделиться', () => share(title, shareText.join('\n')), 'primary'));
+  actions.append(button('Удалить', () => {
+    if (confirm('Удалить «' + title + '»?') &&
+        save({ [route.tab]: state[route.tab].filter(item => item.id !== entry.id) })) showList();
+  }));
+  screen.append(node('h1', title), actions);
+  for (const [heading, fields] of sections()) {
+    const filled = fields.filter(([id]) => id !== 'name' && id !== 'title' && entry[id]);
+    if (!filled.length) continue;
+    const section = node('section', null, 'card');
+    const list = node('dl');
+    shareText.push('', heading);
+    for (const [id, label] of filled) {
+      list.append(node('dt', label), node('dd', entry[id], 'prose'));
+      shareText.push(label + ': ' + entry[id]);
+    }
+    section.append(node('h2', heading), list);
+    screen.append(section);
+  }
+}
+
+async function share(title, text) {
+  if (window.AndroidApp) {
+    window.AndroidApp.share(title, text);
+  } else if (navigator.share) {
+    try { await navigator.share({ title, text }); }
+    catch (error) { if (error.name !== 'AbortError') alert('Не удалось открыть меню отправки.'); }
+  } else {
+    const panel = node('textarea');
+    panel.value = text;
+    panel.readOnly = true;
+    panel.setAttribute('aria-label', 'Текст для отправки');
+    screen.prepend(panel);
+    panel.focus();
+    panel.select();
+  }
+}
+
+function contrastColor(hex) {
+  const rgb = hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255);
+  const linear = rgb.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+  const luminance = linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+  return luminance > .179 ? '#000000' : '#ffffff';
+}
+
+function applyTheme() {
+  const [background, surface, accent, text] = state.theme === 'custom' ? state.custom : palettes[state.theme].slice(1);
+  const settings = { background, surface, accent, text, muted: text, ink: contrastColor(accent), size: state.font + 'px' };
+  for (const [name, value] of Object.entries(settings)) document.documentElement.style.setProperty('--' + name, value);
+  document.documentElement.style.colorScheme = contrastColor(background) === '#000000' ? 'light' : 'dark';
+}
+
+function renderSettings() {
+  const themes = node('section', null, 'card');
+  const choices = node('div', null, 'palettes');
+  for (const [id, [label, ...colors]] of Object.entries(palettes)) {
+    const option = button(null, () => { if (save({ theme: id })) render(); });
+    const swatches = node('span', null, 'swatches');
+    swatches.setAttribute('aria-hidden', 'true');
+    for (const color of colors) {
+      const swatch = node('span', null, 'swatch');
+      swatch.style.backgroundColor = color;
+      swatches.append(swatch);
+    }
+    option.setAttribute('aria-pressed', String(state.theme === id));
+    option.append(swatches, label);
+    choices.append(option);
+  }
+  const custom = node('div', null, 'fields');
+  ['Фон', 'Карточки', 'Акцент', 'Текст'].forEach((label, index) => {
+    const field = node('label', label);
+    const input = node('input');
+    input.type = 'color';
+    input.value = state.custom[index];
+    input.addEventListener('change', () => {
+      const colors = [...state.custom];
+      colors[index] = input.value;
+      if (save({ theme: 'custom', custom: colors })) render();
+    });
+    field.append(input);
+    custom.append(field);
+  });
+  const customChoice = button('Применить свои цвета', () => { if (save({ theme: 'custom' })) render(); });
+  customChoice.setAttribute('aria-pressed', String(state.theme === 'custom'));
+  themes.append(node('h2', 'Тема'), choices, custom, customChoice);
+  const size = node('label', 'Размер шрифта', 'card');
+  const font = node('select');
+  for (const [value, label] of [[14, 'Мелкий'], [16, 'Обычный'], [19, 'Крупный'], [22, 'Очень крупный']]) {
+    const option = node('option', label);
+    option.value = value;
+    option.selected = state.font === value;
+    font.append(option);
+  }
+  font.addEventListener('change', () => { if (save({ font: Number(font.value) })) applyTheme(); });
+  size.append(font);
+  screen.append(node('h1', 'Настройки'), themes, size);
+}
+
+render();

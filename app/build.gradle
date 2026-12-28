@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'io.github.lariberi.grimoire'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.lariberi.grimoire'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
