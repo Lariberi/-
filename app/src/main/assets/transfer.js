@@ -13,6 +13,32 @@ document.querySelector('#transfer').addEventListener('click', () => {
   navigate('transfer');
 });
 
+function exportRecord(tab, record, withImages) {
+  const { folderId, ...shared } = record;
+  if (tab !== 'characters') return shared;
+  const character = { ...shared, ...normalizedStats(record) };
+  if (!withImages) {
+    delete character.image;
+    delete character.petImage;
+    for (const { id, imageLabel } of characterCollections) {
+      if (imageLabel && character[id]) character[id] = character[id].map(({ image, ...item }) => item);
+    }
+  }
+  return character;
+}
+
+function sendFile(payload, method) {
+  if (!window.AndroidApp.sendTransferFile(payload, method)) {
+    alert('Не удалось подготовить файл. Выберите меньше записей или проверьте свободное место.');
+  }
+}
+
+function sendRecordToChat(entry) {
+  const records = { characters: [], lore: [] };
+  records[route.tab].push(exportRecord(route.tab, entry, true));
+  sendFile(JSON.stringify({ v: 2, ...records }), 'messenger');
+}
+
 function renderTransfer() {
   screen.append(node('h1', 'Обмен данными'));
   if (!window.AndroidApp?.scanTransfer) {
@@ -44,6 +70,7 @@ function renderTransfer() {
   const support = window.AndroidApp.shareSupport();
   const guide = node('details', null, 'card');
   guide.append(node('summary', 'Как отправить и принять'),
+    node('p', 'Мессенджер: выберите чат и отправьте вложение. Получатель открывает файл в Гримуаре и подтверждает добавление.'),
     node('p', 'Quick Share: включите Wi‑Fi и Bluetooth на обоих телефонах. На втором откройте режим «Получение», на первом выберите его в списке.'),
     node('p', 'Bluetooth: включите Bluetooth на обоих телефонах. При необходимости выполните сопряжение и примите файл на втором телефоне.'),
     node('p', 'После передачи откройте «Импорт файла» в Гримуаре на втором телефоне и выберите полученный файл .grimoire.'),
@@ -70,21 +97,7 @@ function renderTransfer() {
   function send(method) {
     const records = { characters: [], lore: [] };
     for (const { tab, record, input } of choices) {
-      if (!input.checked) continue;
-      const { folderId, ...shared } = record;
-      if (tab === 'characters') {
-        const character = { ...shared, ...normalizedStats(record) };
-        if (method === 'qr') {
-          delete character.image;
-          delete character.petImage;
-          for (const { id, imageLabel } of characterCollections) {
-            if (imageLabel && character[id]) character[id] = character[id].map(({ image, ...item }) => item);
-          }
-        }
-        records[tab].push(character);
-      } else {
-        records[tab].push(shared);
-      }
+      if (input.checked) records[tab].push(exportRecord(tab, record, method !== 'qr'));
     }
     const count = records.characters.length + records.lore.length;
     if (count > 200) {
@@ -93,9 +106,7 @@ function renderTransfer() {
     }
     const payload = JSON.stringify({ v: 2, ...records });
     if (method !== 'qr') {
-      if (!window.AndroidApp.sendTransferFile(payload, method)) {
-        alert('Не удалось подготовить файл. Выберите меньше записей или проверьте свободное место.');
-      }
+      sendFile(payload, method);
       return;
     }
     const encoded = window.AndroidApp.packTransfer(payload);
@@ -108,7 +119,8 @@ function renderTransfer() {
     showTransferCodes(id, parts, 0);
   }
   const methods = [
-    [button('Quick Share · файл', () => send('quick'), 'primary'), true],
+    [button('В мессенджер', () => send('messenger'), 'primary'), true],
+    [button('Quick Share · файл', () => send('quick')), true],
     [button('Bluetooth · файл', () => send('bluetooth')), Boolean(support & 5)],
     [button('QR без картинок', () => send('qr')), true],
   ];
@@ -125,6 +137,18 @@ function renderTransfer() {
   else selection.append(sendActions);
   screen.append(selection);
 }
+
+window.openIncomingTransfer = () => {
+  const payload = window.AndroidApp?.takeIncomingTransfer?.();
+  if (typeof payload !== 'string') return;
+  const records = decodeTransfer(payload);
+  incoming = null;
+  transferMessage = records ? '' :
+    'Вложение не удалось прочитать. Сохраните файл .grimoire и выберите его через «Импорт файла».';
+  if (route.page !== 'transfer') navigate('transfer');
+  else render();
+  if (records) showImport(records);
+};
 
 async function importTransferFile(input) {
   const file = input.files[0];

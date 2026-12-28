@@ -477,7 +477,10 @@ function renderDetail() {
   shareText.push(author);
   actions.append(button('Изменить', () => navigate('edit', entry)));
   if (currentFolders().length) actions.append(button('Переместить', () => navigate('move', entry)));
-  actions.append(button('Поделиться', () => share(title, shareText.join('\n')), 'primary'));
+  if (window.AndroidApp?.sendTransferFile) {
+    actions.append(button('В мессенджер', () => sendRecordToChat(entry), 'primary'));
+  }
+  actions.append(button('Поделиться текстом', () => share(title, shareText.join('\n'))));
   actions.append(button('Удалить', () => {
     if (confirm('Удалить «' + title + '»?') &&
         save({ [route.tab]: state[route.tab].filter(item => item.id !== entry.id) })) showList(recordFolderId(entry));

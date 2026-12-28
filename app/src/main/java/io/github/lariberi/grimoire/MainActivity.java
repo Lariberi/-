@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -32,6 +33,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
@@ -43,10 +45,13 @@ public final class MainActivity extends Activity {
     private static final int TRANSFER_LIMIT = 256 * 1024;
     private static final int FILE_LIMIT = 8 * 1024 * 1024;
     private static final String FILE_MIME = "application/octet-stream";
+    private static final String GRIMOIRE_MIME = "application/vnd.grimoire+json";
     private static final int QR_PART_LIMIT = 1000;
     private static final int PICK_IMAGE = 4211;
     private WebView web;
     private ValueCallback<Uri[]> imagePicker;
+    private String pendingImport;
+    private int importSequence;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -81,9 +86,67 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return true;
             }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                notifyImport();
+            }
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+        openAttachment(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openAttachment(intent);
+    }
+
+    private void openAttachment(Intent intent) {
+        Uri uri;
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+            uri = intent.getData();
+        } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            Parcelable attachment = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            uri = attachment instanceof Uri ? (Uri) attachment : null;
+        } else {
+            return;
+        }
+        int sequence = ++importSequence;
+        new Thread(() -> {
+            String payload = readAttachment(uri);
+            runOnUiThread(() -> {
+                if (sequence != importSequence || isDestroyed()) return;
+                synchronized (this) { pendingImport = payload; }
+                notifyImport();
+            });
+        }, "grimoire-import").start();
+    }
+
+    private String readAttachment(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return "";
+        try (InputStream input = getContentResolver().openInputStream(uri);
+                ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+            if (input == null) return "";
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (data.size() + count > FILE_LIMIT) return "";
+                data.write(buffer, 0, count);
+            }
+            return new String(data.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException | SecurityException error) {
+            return "";
+        }
+    }
+
+    private void notifyImport() {
+        web.evaluateJavascript("window.openIncomingTransfer?.()", null);
+    }
+
+    @JavascriptInterface public synchronized String takeIncomingTransfer() {
+        String payload = pendingImport;
+        pendingImport = null;
+        return payload;
     }
 
     private ComponentName shareTarget(String method) {
@@ -130,12 +193,13 @@ public final class MainActivity extends Activity {
             return false;
         }
         Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".transfers", file);
+        boolean messenger = "messenger".equals(method);
         Intent send = new Intent(Intent.ACTION_SEND)
-            .setType(FILE_MIME)
+            .setType(messenger ? GRIMOIRE_MIME : FILE_MIME)
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri("Подборка Гримуара", uri));
-        ComponentName target = shareTarget(method);
+        ComponentName target = messenger ? null : shareTarget(method);
         runOnUiThread(() -> {
             if (target != null) {
                 try {
@@ -145,7 +209,8 @@ public final class MainActivity extends Activity {
                     // The system can still offer its integrated share targets.
                 }
             }
-            String title = "bluetooth".equals(method) ? "Выберите Bluetooth" : "Выберите Quick Share";
+            String title = messenger ? "Отправить подборку в чат"
+                : "bluetooth".equals(method) ? "Выберите Bluetooth" : "Выберите Quick Share";
             startActivity(Intent.createChooser(send, title));
         });
         return true;
