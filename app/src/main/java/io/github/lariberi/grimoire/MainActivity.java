@@ -1,7 +1,11 @@
 package io.github.lariberi.grimoire;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -13,6 +17,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.core.content.FileProvider;
+
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
@@ -23,13 +29,20 @@ import com.google.zxing.integration.android.IntentResult;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 public final class MainActivity extends Activity {
     private static final int TRANSFER_LIMIT = 256 * 1024;
+    private static final int FILE_LIMIT = 8 * 1024 * 1024;
+    private static final String FILE_MIME = "application/octet-stream";
     private static final int QR_PART_LIMIT = 1000;
     private static final int PICK_IMAGE = 4211;
     private WebView web;
@@ -54,7 +67,7 @@ public final class MainActivity extends Activity {
                 imagePicker = callback;
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("image/*");
+                    .setType(Arrays.asList(params.getAcceptTypes()).contains("image/*") ? "image/*" : "*/*");
                 try {
                     startActivityForResult(pick, PICK_IMAGE);
                 } catch (android.content.ActivityNotFoundException error) {
@@ -71,6 +84,71 @@ public final class MainActivity extends Activity {
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    private ComponentName shareTarget(String method) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType(FILE_MIME);
+        for (ResolveInfo target : getPackageManager().queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY)) {
+            String pkg = target.activityInfo.packageName;
+            String name = target.activityInfo.name.toLowerCase(Locale.ROOT);
+            String label = target.loadLabel(getPackageManager()).toString().toLowerCase(Locale.ROOT);
+            boolean quick = pkg.equals("com.samsung.android.app.sharelive")
+                || (pkg.equals("com.google.android.gms") && name.contains("nearby") && name.contains("share"))
+                || label.equals("quick share") || label.equals("nearby share");
+            boolean bluetooth = name.contains("bluetooth") || label.equals("bluetooth");
+            if (("quick".equals(method) && quick) || ("bluetooth".equals(method) && bluetooth)) {
+                return new ComponentName(pkg, target.activityInfo.name);
+            }
+        }
+        return null;
+    }
+
+    @JavascriptInterface public int shareSupport() {
+        int support = getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) ? 1 : 0;
+        if (shareTarget("quick") != null) support |= 2;
+        if (shareTarget("bluetooth") != null) support |= 4;
+        return support;
+    }
+
+    @JavascriptInterface public boolean sendTransferFile(String json, String method) {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > FILE_LIMIT) return false;
+        File directory = new File(getCacheDir(), "transfers");
+        if (!directory.isDirectory() && !directory.mkdirs()) return false;
+        File[] cached = directory.listFiles();
+        if (cached != null) {
+            long cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L;
+            for (File old : cached) {
+                if (old.lastModified() < cutoff) old.delete();
+            }
+        }
+        File file = new File(directory, "grimoire-" + UUID.randomUUID().toString().substring(0, 8) + ".grimoire");
+        try (FileOutputStream stream = new FileOutputStream(file)) {
+            stream.write(bytes);
+        } catch (IOException error) {
+            file.delete();
+            return false;
+        }
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".transfers", file);
+        Intent send = new Intent(Intent.ACTION_SEND)
+            .setType(FILE_MIME)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("Подборка Гримуара", uri));
+        ComponentName target = shareTarget(method);
+        runOnUiThread(() -> {
+            if (target != null) {
+                try {
+                    startActivity(new Intent(send).setComponent(target));
+                    return;
+                } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                    // The system can still offer its integrated share targets.
+                }
+            }
+            String title = "bluetooth".equals(method) ? "Выберите Bluetooth" : "Выберите Quick Share";
+            startActivity(Intent.createChooser(send, title));
+        });
+        return true;
     }
 
     @JavascriptInterface public void share(String title, String body) {

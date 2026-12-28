@@ -14,13 +14,20 @@ document.querySelector('#transfer').addEventListener('click', () => {
 });
 
 function renderTransfer() {
-  screen.append(node('h1', 'Обмен через QR'));
+  screen.append(node('h1', 'Обмен данными'));
   if (!window.AndroidApp?.scanTransfer) {
     screen.append(node('p', 'Создание и сканирование QR доступны в приложении Android.'));
     return;
   }
   const actions = node('div', null, 'actions');
   actions.append(button('Сканировать QR', () => window.AndroidApp.scanTransfer(), 'primary'));
+  const file = node('input');
+  file.type = 'file';
+  file.accept = '.grimoire,application/octet-stream';
+  file.hidden = true;
+  file.setAttribute('aria-label', 'Файл Гримуара');
+  file.addEventListener('change', () => importTransferFile(file));
+  actions.append(button('Импорт файла', () => file.click()), file);
   if (incoming) {
     actions.append(button('Начать заново', () => {
       incoming = null;
@@ -34,6 +41,17 @@ function renderTransfer() {
     screen.append(status);
   }
   screen.append(actions);
+  const support = window.AndroidApp.shareSupport();
+  const guide = node('details', null, 'card');
+  guide.append(node('summary', 'Как отправить и принять'),
+    node('p', 'Quick Share: включите Wi‑Fi и Bluetooth на обоих телефонах. На втором откройте режим «Получение», на первом выберите его в списке.'),
+    node('p', 'Bluetooth: включите Bluetooth на обоих телефонах. При необходимости выполните сопряжение и примите файл на втором телефоне.'),
+    node('p', 'После передачи откройте «Импорт файла» в Гримуаре на втором телефоне и выберите полученный файл .grimoire.'),
+    node('p', 'QR передаёт записи без картинок. На втором телефоне выберите «Сканировать QR».'),
+    node('p', support & 2 ? 'Quick Share: найден обработчик файлов.' : 'Quick Share: проверьте наличие в системном меню отправки.'),
+    node('p', support & 4 ? 'Bluetooth: найден обработчик файлов.' :
+      support & 1 ? 'Bluetooth: модуль найден. Проверьте отправку файлов в системном меню.' : 'Bluetooth: модуль не обнаружен.'));
+  screen.append(guide);
   const selection = node('section', null, 'card');
   selection.append(node('h2', 'Выберите, чем поделиться'));
   const choices = [];
@@ -49,28 +67,79 @@ function renderTransfer() {
       choices.push({ tab, record, input });
     }
   }
-  const create = button('Создать QR', () => {
+  function send(method) {
     const records = { characters: [], lore: [] };
     for (const { tab, record, input } of choices) {
       if (!input.checked) continue;
       const { folderId, ...shared } = record;
-      records[tab].push(tab === 'characters' ? { ...shared, ...normalizedStats(record) } : shared);
+      if (tab === 'characters') {
+        const character = { ...shared, ...normalizedStats(record) };
+        if (method === 'qr') {
+          delete character.image;
+          delete character.petImage;
+          for (const { id, imageLabel } of characterCollections) {
+            if (imageLabel && character[id]) character[id] = character[id].map(({ image, ...item }) => item);
+          }
+        }
+        records[tab].push(character);
+      } else {
+        records[tab].push(shared);
+      }
     }
     const count = records.characters.length + records.lore.length;
-    const encoded = window.AndroidApp.packTransfer(JSON.stringify({ v: 2, ...records }));
-    if (!encoded || encoded.length > partSize * maxParts || count > 200) {
-      alert('Подборка слишком большая для QR. Выберите меньше записей или сократите число изображений в листе.');
+    if (count > 200) {
+      alert('Выберите до 200 записей за одну отправку.');
+      return;
+    }
+    const payload = JSON.stringify({ v: 2, ...records });
+    if (method !== 'qr') {
+      if (!window.AndroidApp.sendTransferFile(payload, method)) {
+        alert('Не удалось подготовить файл. Выберите меньше записей или проверьте свободное место.');
+      }
+      return;
+    }
+    const encoded = window.AndroidApp.packTransfer(payload);
+    if (!encoded || encoded.length > partSize * maxParts) {
+      alert('Подборка слишком большая для QR. Отправьте файлом или выберите меньше записей.');
       return;
     }
     const id = createId();
     const parts = encoded.match(new RegExp('.{1,' + partSize + '}', 'g'));
     showTransferCodes(id, parts, 0);
-  }, 'primary');
-  create.disabled = true;
-  selection.addEventListener('change', () => { create.disabled = !choices.some(({ input }) => input.checked); });
+  }
+  const methods = [
+    [button('Quick Share · файл', () => send('quick'), 'primary'), true],
+    [button('Bluetooth · файл', () => send('bluetooth')), Boolean(support & 5)],
+    [button('QR без картинок', () => send('qr')), true],
+  ];
+  const sendActions = node('div', null, 'actions');
+  for (const [control] of methods) {
+    control.disabled = true;
+    sendActions.append(control);
+  }
+  selection.addEventListener('change', () => {
+    const selected = choices.some(({ input }) => input.checked);
+    for (const [control, available] of methods) control.disabled = !selected || !available;
+  });
   if (!choices.length) selection.append(node('p', 'Добавьте персонажа или запись о мире.'));
-  else selection.append(create);
+  else selection.append(sendActions);
   screen.append(selection);
+}
+
+async function importTransferFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  input.value = '';
+  let records = null;
+  if (file.size <= 8 * 1024 * 1024) {
+    try { records = decodeTransfer(await file.text()); } catch { /* Invalid file. */ }
+  }
+  if (route.page !== 'transfer' || !input.isConnected) return;
+  if (records) showImport(records);
+  else {
+    transferMessage = 'Не удалось прочитать подборку. Выберите файл Гримуара размером до 8 МБ.';
+    render();
+  }
 }
 
 function showTransferCodes(id, parts, index) {
