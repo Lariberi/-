@@ -86,6 +86,7 @@ function render() {
     else tab.removeAttribute('aria-current');
   });
   if (route.page === 'settings') renderSettings();
+  else if (route.page === 'transfer') renderTransfer();
   else if (route.page === 'edit') renderEditor();
   else if (route.page === 'detail') renderDetail();
   else renderList();
@@ -127,25 +128,15 @@ function collectionEditor(collection, items) {
   const entries = node('div');
   function addItem(item = {}) {
     const row = node('fieldset', null, 'entry');
-    row.append(node('legend', item.name || collection.title));
+    if (item.name || collection.title) row.append(node('legend', item.name || collection.title));
     const grid = node('div', null, 'fields');
     for (const [id, label, type, required] of collection.fields) {
       const wrapper = node('label', label);
-      let input;
-      if (type === 'stat') {
-        input = node('select');
-        for (const [value, name] of [['', 'Без привязки'], ...statFields]) {
-          const option = node('option', name);
-          option.value = value;
-          input.append(option);
-        }
-      } else {
-        input = node(type === 'textarea' ? 'textarea' : 'input');
-        if (type !== 'textarea') input.type = type;
-        if (type === 'number') {
-          input.min = '0';
-          input.step = 'any';
-        }
+      const input = node(type === 'textarea' ? 'textarea' : 'input');
+      if (type !== 'textarea') input.type = type;
+      if (type === 'number') {
+        input.min = '0';
+        input.step = 'any';
       }
       if (type === 'textarea') wrapper.style.gridColumn = '1 / -1';
       input.dataset.field = id;
@@ -159,7 +150,8 @@ function collectionEditor(collection, items) {
     return row;
   }
   for (const item of items) addItem(item);
-  section.append(node('h2', collection.title), entries,
+  if (collection.title) section.append(node('h2', collection.title));
+  section.append(entries,
     button(collection.add, () => addItem().querySelector('input').focus(), 'primary'));
   return {
     section,
@@ -167,6 +159,62 @@ function collectionEditor(collection, items) {
       Array.from(row.querySelectorAll('[data-field]'), input => [input.dataset.field, input.value.trim()]),
     )),
   };
+}
+
+function groupedSkills(items = []) {
+  const groups = new Map([...statFields, ['', 'Без характеристики']].map(([id]) => [id, []]));
+  for (const item of items) {
+    const name = item.name.trim().toLowerCase();
+    const catalogGroup = statFields.find(([id]) => statCatalog[id].some(stat => stat.toLowerCase() === name));
+    const id = catalogGroup?.[0] ?? item.stat;
+    groups.get(groups.has(id) ? id : '').push(item);
+  }
+  return groups;
+}
+
+function namedInput(label, value) {
+  const wrapper = node('label', label);
+  const input = node('input');
+  input.value = value ?? '';
+  wrapper.append(input);
+  return [wrapper, input];
+}
+
+function statEditor(form, entry = {}) {
+  const section = node('section', null, 'card');
+  section.append(node('h2', 'Характеристики и статы'));
+  const groups = groupedSkills(entry.skillEntries);
+  const readers = [];
+  for (const [id, label] of [...statFields, ['', 'Прочие статы и навыки']]) {
+    const details = node('details', null, 'stat-group');
+    const summary = node('summary');
+    summary.append(id ? statBadge(id, label) : node('span', label));
+    details.append(summary);
+    if (id) {
+      const [wrapper, input] = namedInput('Значение · ' + label, entry[id]);
+      input.name = id;
+      details.append(wrapper);
+    }
+    const remaining = [...groups.get(id)];
+    const fields = node('div', null, 'fields');
+    const fixed = (statCatalog[id] ?? []).map(name => {
+      const index = remaining.findIndex(item => item.name.trim().toLowerCase() === name.toLowerCase());
+      const existing = index === -1 ? undefined : remaining.splice(index, 1)[0];
+      const [wrapper, input] = namedInput(name, existing?.value);
+      fields.append(wrapper);
+      return [name, input];
+    });
+    const custom = collectionEditor({ add: '+ Добавить свой стат', fields: skillFields }, remaining);
+    custom.section.className = 'stat-custom';
+    details.append(fields, custom.section);
+    section.append(details);
+    readers.push(() => [
+      ...fixed.filter(([, input]) => input.value.trim()).map(([name, input]) => ({ name, value: input.value.trim(), stat: id })),
+      ...custom.read().map(item => ({ ...item, stat: id })),
+    ]);
+  }
+  form.append(section);
+  return () => readers.flatMap(read => read());
 }
 
 function renderEditor() {
@@ -178,8 +226,7 @@ function renderEditor() {
     section.append(node('h2', heading));
     const grid = node('div', null, 'fields');
     for (const [id, label, multiline] of fields) {
-      const wrapper = node('label', statColors[id] ? null : label);
-      if (statColors[id]) wrapper.append(statBadge(id, label));
+      const wrapper = node('label', label);
       const input = node(multiline ? 'textarea' : 'input');
       input.name = id;
       input.value = route.item?.[id] ?? '';
@@ -191,6 +238,7 @@ function renderEditor() {
     section.append(grid);
     form.append(section);
   }
+  const readStats = character ? statEditor(form, route.item) : null;
   const collections = character ? characterCollections.map(collection => {
     const editor = collectionEditor(collection, route.item?.[collection.id] ?? []);
     form.append(editor.section);
@@ -204,10 +252,13 @@ function renderEditor() {
     for (const field of form.querySelectorAll('[required]')) {
       if (field.value.trim()) continue;
       field.value = '';
+      const group = field.closest('details');
+      if (group) group.open = true;
       field.reportValidity();
       return;
     }
     const data = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+    if (readStats) data.skillEntries = readStats();
     for (const [key, read] of collections) data[key] = read();
     const id = route.item?.id ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2);
     const entry = { ...route.item, ...data, id };
@@ -218,6 +269,10 @@ function renderEditor() {
       navigate('detail', entry);
     }
   });
+  form.addEventListener('invalid', event => {
+    const group = event.target.closest('details');
+    if (group) group.open = true;
+  }, true);
   screen.append(node('h1', title), form);
 }
 
@@ -240,15 +295,47 @@ function renderDetail() {
     const list = node('dl');
     shareText.push('', heading);
     for (const [id, label] of filled) {
-      const term = node('dt', statColors[id] ? null : label);
-      if (statColors[id]) term.append(statBadge(id, label));
-      list.append(term, node('dd', entry[id], 'prose'));
+      list.append(node('dt', label), node('dd', entry[id], 'prose'));
       shareText.push(label + ': ' + entry[id]);
     }
     section.append(node('h2', heading), list);
     screen.append(section);
   }
-  if (route.tab === 'characters') renderCollections(entry, shareText);
+  if (route.tab === 'characters') {
+    renderStats(entry, shareText);
+    renderCollections(entry, shareText);
+  }
+}
+
+function renderStats(entry, shareText) {
+  const section = node('section', null, 'card');
+  section.append(node('h2', 'Характеристики и статы'));
+  const groups = groupedSkills(entry.skillEntries);
+  for (const [id, label] of [...statFields, ['', 'Прочие статы и навыки']]) {
+    const items = groups.get(id);
+    if (!id && !items.length) continue;
+    const details = node('details', null, 'stat-group');
+    const summary = node('summary');
+    summary.append(id ? statBadge(id, label) : node('span', label));
+    if (entry[id]) summary.append(node('strong', entry[id], 'stat-value'));
+    details.append(summary);
+    const list = node('dl', null, 'stat-list');
+    const remaining = [...items];
+    const catalog = (statCatalog[id] ?? []).map(name => {
+      const index = remaining.findIndex(item => item.name.trim().toLowerCase() === name.toLowerCase());
+      return index === -1 ? { name } : remaining.splice(index, 1)[0];
+    });
+    for (const item of [...catalog, ...remaining]) {
+      list.append(node('dt', item.name), node('dd', item.value || '—'));
+    }
+    if (entry[id] || items.length) {
+      shareText.push('', entry[id] ? label + ': ' + entry[id] : label);
+      for (const item of items) shareText.push(item.name + (item.value ? ': ' + item.value : ''));
+    }
+    details.append(list);
+    section.append(details);
+  }
+  screen.append(section);
 }
 
 function renderCollections(entry, shareText) {
@@ -268,20 +355,11 @@ function renderCollections(entry, shareText) {
       const card = node('article', null, 'entry');
       card.append(node('h3', item.name));
       shareText.push('', item.name);
-      for (const [id, label, type] of collection.fields) {
+      for (const [id, label] of collection.fields) {
         if (id === 'name' || !item[id]) continue;
-        if (type === 'stat') {
-          const stat = statFields.find(([key]) => key === item.stat);
-          if (!stat) continue;
-          const value = entry[stat[0]];
-          const linked = value ? stat[1] + ' · ' + value : stat[1];
-          card.append(statBadge(stat[0], linked));
-          shareText.push(label + ': ' + linked);
-        } else {
-          const text = label + ': ' + item[id];
-          card.append(node('p', text, 'prose'));
-          shareText.push(text);
-        }
+        const text = label + ': ' + item[id];
+        card.append(node('p', text, 'prose'));
+        shareText.push(text);
       }
       section.append(card);
     }

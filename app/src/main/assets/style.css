@@ -81,3 +81,13 @@ dd { margin: 0 0 .8rem; }
 .entry legend { padding: 0 .3rem; }
 .entry h3, .entry p { margin: 0 0 .35rem; }
 .entry button { background: var(--background); }
+.stat-group { margin: .55rem 0; padding: .55rem .65rem; border: 1px solid var(--muted); border-radius: .65rem; }
+.stat-group summary { cursor: pointer; min-height: 36px; line-height: 2; overflow-wrap: anywhere; }
+.card .stat-value { display: inline; margin-left: .5rem; font-size: .95rem; }
+.stat-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3rem, auto); gap: .45rem .7rem; }
+.stat-list dd { margin: 0; text-align: right; white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
+.stat-custom { margin-top: .65rem; }
+.transfer-choice { display: flex; align-items: center; gap: .65rem; }
+.transfer-choice input { width: 1.25rem; min-height: 1.25rem; accent-color: var(--accent); }
+.transfer-qr { display: block; width: min(100%, 30rem); height: auto; margin: 0 auto; border-radius: .55rem; background: white; }
+button:disabled { opacity: .5; cursor: default; }

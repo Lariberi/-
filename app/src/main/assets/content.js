@@ -1,25 +1,32 @@
 // Field IDs also identify saved values. Keep them stable when extending the sheet.
 const statColors = {
-  strength: '#ff0000',
-  dexterity: '#00ff00',
-  endurance: '#ffff00',
-  intellect: '#00ffff',
-  wisdom: '#ff00ff',
-  charisma: '#000000',
+  strength: '#db8e91',
+  dexterity: '#8bbf9d',
+  endurance: '#e1be7a',
+  intellect: '#85bdcd',
+  wisdom: '#ca9fce',
+  charisma: '#abb6cd',
 };
 const statFields = [
   ['strength', 'Сила'], ['dexterity', 'Ловкость'], ['endurance', 'Выносливость'],
   ['intellect', 'Интеллект'], ['wisdom', 'Мудрость'], ['charisma', 'Харизма'],
 ];
 
+const statCatalog = {
+  strength: ['БНБП', 'Рукопашный бой', 'Рывок', 'Блок и Щит', 'Парирование', 'Пытки'],
+  dexterity: ['Сокрытие', 'Метание', 'Уклонение', 'Контратака', 'Лазание', 'Паркур', 'Акробатика'],
+  endurance: ['Борьба', 'Ответный Удар', 'Перехват', 'Мореходство', 'Сопротивление'],
+  intellect: ['Маскировка', 'Уворот', 'Переигрывание', 'Обучение+Изучение', 'Осмотр', 'Инженерия', 'Баллистика', 'Анализ'],
+  wisdom: ['Скрытность', 'Слежка', 'Егерь', 'Альпинизм', 'Ориентация', 'Образование', 'Наблюдение', 'О/И'],
+  charisma: ['Угроза', 'Провокация', 'Убеждение+Соблазн', 'Актерское+Финт', 'Наставник', 'Торг'],
+};
+
+const skillFields = [['name', 'Название стата', 'text', true], ['value', 'Значение и модификаторы', 'text']];
+
 const characterCollections = [
-  { id: 'skillEntries', title: 'Навыки', add: '+ Добавить навык', fields: [
-    ['name', 'Название навыка', 'text', true], ['value', 'Ранг и модификаторы', 'text'],
-    ['stat', 'Связанная характеристика', 'stat'],
-  ] },
   { id: 'inventory', title: 'Инвентарь', add: '+ Добавить предмет', fields: [
     ['name', 'Название предмета', 'text', true], ['weight', 'Вес', 'number', true],
-    ['durability', 'Прочность', 'text', true],
+    ['durability', 'Прочность', 'text', true], ['description', 'Описание предмета', 'textarea'],
   ] },
   { id: 'spellEntries', title: 'Заклинания', add: '+ Создать заклинание', fields: [
     ['name', 'Название заклинания', 'text', true], ['mana', 'Маназатраты', 'number', true],
@@ -40,10 +47,8 @@ const characterSections = [
   ]],
   ['Состояние и ресурсы', [
     ['health', 'ХП'], ['mana', 'Мана'], ['effort', 'Усердие'],
-    ['fatigue', 'Усталость'], ['luck', 'Удача'], ['injuries', 'Травмы', true],
-  ]],
-  ['Характеристики', [
-    ...statFields, ['initiative', 'Инициатива'],
+    ['fatigue', 'Усталость'], ['luck', 'Удача'], ['initiative', 'Инициатива'],
+    ['injuries', 'Травмы', true],
   ]],
   ['Навыки и снаряжение', [
     ['rules', 'Правила и ограничения навыков', true],

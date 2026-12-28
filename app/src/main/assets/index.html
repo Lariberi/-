@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:">
   <title>Гримуар</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="content.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="transfer.js"></script>
 </head>
 <body>
   <div class="shell">
     <header>
       <button id="back" class="icon" aria-label="Назад" hidden>‹</button>
       <span class="brand"><span aria-hidden="true">✦</span> Гримуар</span>
+      <button id="transfer" class="icon" aria-label="Обмен через QR">▦</button>
       <button id="settings" class="icon" aria-label="Настройки">⚙</button>
     </header>
     <main id="screen"></main>
